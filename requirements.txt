@@ -1,5 +1,7 @@
-opencv-python
+# Windows 64-bit Python 3.11 recommended.
+# MediaPipe includes the contrib OpenCV distribution; do not install both.
 mediapipe==0.10.21
-numpy
-pillow
-customtkinter
+opencv-contrib-python==4.11.0.86
+numpy>=1.26,<2
+Pillow>=10,<13
+customtkinter==5.2.2

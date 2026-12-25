@@ -1,87 +1,89 @@
-# AI Posture Monitor
+# PostureAI
 
-A real-time posture monitoring desktop application built with Python, OpenCV, MediaPipe, and CustomTkinter. The app analyzes webcam input, detects slouching posture, and provides live visual feedback with sound alerts through a clean modern UI.
+A real-time webcam posture monitor built with Python, OpenCV, MediaPipe and CustomTkinter. This upgrade separates pose tracking, posture measurement, calibration, classification, alerts and the desktop interface.
 
-## Features
+## Day 1 features
 
-- Real-time webcam-based posture monitoring.
-- Pose estimation using MediaPipe landmarks.
-- Slouch detection based on posture ratio calculations.
-- Audio alert when slouching is detected.
-- Modern desktop UI with rounded buttons and subtle color palette.
-- Live posture status display with ratio feedback.
-- Improved detection logic after multiple iterations and testing.
+- Live webcam preview and optional pose landmarks.
+- Personalized five-second calibration and reset.
+- Pixel-space ear-to-shoulder ratio with confidence and framing checks.
+- Median smoothing, sustained-state detection and separate recovery threshold.
+- Non-blocking Windows sound alerts with a two-second cooldown.
+- Start and stop controls release camera and pose-model resources.
+- Local camera processing; this version does not record or save frames.
 
-## Tech Stack
+## Start on Windows
 
-- Python
-- OpenCV
-- MediaPipe
-- NumPy
-- Pillow
-- CustomTkinter
-- Winsound
+Use 64-bit Python 3.11 (recommended for this pinned dependency set) and VS Code. No virtual environment is required for this setup.
 
-## How It Works
+Open the folder containing `posture_detector.py` in VS Code and open Terminal.
 
-The application captures frames from the webcam and extracts body landmarks using MediaPipe Pose. It calculates ear and shoulder reference points, then derives a posture ratio to determine whether the user is sitting upright or slouching.
-
-If the posture falls below the chosen threshold, the app updates the UI status and plays a sound alert. This creates a lightweight real-time posture assistant that can be used during study or work sessions.
-
-## Key Improvements
-
-This project was improved through testing and debugging:
-
-- Initial posture logic was too sensitive to head tilt.
-- Center-based tracking was introduced to reduce side tilt issues.
-- Front-slouch detection was improved using a posture ratio approach.
-- Sound alerts were added without freezing the video feed.
-- The interface was upgraded from a basic window to a cleaner modern UI.
-
-## Installation
-
-Clone the repository:
-
-```bash
-git clone https://github.com/your-username/ai-posture-monitor.git
-cd ai-posture-monitor
-```
-
-Install dependencies:
-
-```bash
-pip install opencv-python mediapipe==0.10.21 numpy pillow customtkinter
-```
-
-Run the application:
-
-```bash
+```powershell
+python --version
+python -m pip --version
+python -m pip install -r requirements.txt
 python posture_detector.py
 ```
 
-## Usage
+Select the same Python interpreter in VS Code using **Ctrl+Shift+P → Python: Select Interpreter**. If your default `python` is not 3.11, use `py -3.11` instead of `python` for both installation and launching, after installing Python 3.11.
 
-- Launch the app.
-- Click **Start Camera**.
-- Sit naturally in front of the webcam.
-- If slouching is detected, the app will show a warning and play a sound.
-- Click **Stop Camera** to pause the feed.
+MediaPipe 0.10.21 is intentionally pinned because this application uses the legacy `mp.solutions.pose` API. Both OpenCV packages provide the same `cv2` namespace; if your existing interpreter has conflicting OpenCV installations, inspect `python -m pip list` first. If you decide to remove conflicting OpenCV packages, note that it may affect other projects in that interpreter. Then reinstall from requirements. Verify imports with:
 
-## Project Motivation
+```powershell
+python -c "import cv2, mediapipe as mp, customtkinter; print(cv2.__version__, mp.__version__, hasattr(mp, 'solutions'))"
+```
 
-I built this project to create something practical with computer vision and AI that also solves a real daily problem: poor sitting posture during long work or study sessions. The goal was not just to detect pose, but to iteratively improve accuracy and make the final application feel like a real product.
+The final value should be True. If the camera is unavailable, close Teams/Zoom and check Windows Settings → Privacy & security → Camera.
 
-## Future Improvements
+## Use
 
-- User-specific calibration mode.
-- Posture history tracking and analytics.
-- Session timer and productivity dashboard.
-- Export posture logs to CSV.
-- Packaging as a standalone desktop app.
+1. Start camera, then face it with both ears and shoulders visible.
+2. Sit comfortably upright and press **Calibrate posture**.
+3. Hold the position for five seconds. If landmarks disappear, collection restarts.
+4. Change posture briefly and gradually. The app requires sustained evidence to classify a slouch, rather than reacting immediately.
+5. Stop camera when finished. Calibration remains in memory until the app closes or calibration is reset. Recalibrate after changing camera position.
 
-## Demo
+## How it works
 
-Add screenshots, GIFs, or a short demo video here.
+The vision adapter gets four MediaPipe landmarks: left/right ears and shoulders. Their normalized coordinates are converted to pixels using the actual image dimensions. The ratio is vertical distance between the midpoints divided by shoulder span. The engine rejects low-confidence, out-of-frame or unsuitable estimates and smooths the last five valid measurements.
 
-## Author
-Manan Patel
+Personalized thresholds use 80% (enter slouch) and 90% (recover) of the median upright baseline. Before calibration, the provisional threshold is 26.25%: an approximate conversion of the previous normalized ratio threshold of 35% at a 4:3 aspect ratio. Recovery uses 29%. Sustained low evidence is required for one second and recovery for half a second. These are engineering defaults, not validated clinical thresholds. Calibration is recommended because angle, camera perspective and body proportions affect measurements.
+
+This heuristic primarily estimates changes in frontal seated posture. It cannot reliably determine spine curvature, detect every type of slouch, or diagnose a condition. The Day 1 detector is not a trained custom classifier: MediaPipe provides pretrained landmark estimation and the classification layer is deterministic.
+
+## Structure
+
+```text
+posture_detector.py    # application entry point
+posture_ai/
+  __init__.py
+  engine.py            # pure geometry, calibration, classification, alerts
+  vision.py            # OpenCV + MediaPipe adapter
+  ui.py                # desktop GUI and camera lifecycle
+tests/
+  test_engine.py       # dependency-free automated tests
+assets/                # add genuine application screenshots here
+requirements.txt
+DAY1_SETUP.md
+DAY1_CHANGELOG.md
+TEST_REPORT.md
+```
+
+## Automated tests
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Tests do not require a webcam or third-party libraries. Run the manual webcam checklist in DAY1_SETUP.md before calling this a verified Windows release.
+
+## Roadmap
+
+- Day 2: labeled landmark data, baseline model and evaluated ML classifier.
+- Day 3: SQLite sessions and posture event aggregation.
+- Day 4: analytics dashboard.
+- Day 5: REST API and reporting.
+- Day 6: integration tests, performance benchmarks and Windows packaging.
+- Day 7: documentation, demo and portfolio launch.
+
+Author: Manan Patel
