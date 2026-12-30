@@ -1,5 +1,6 @@
 """CustomTkinter UI and webcam lifecycle."""
 import logging
+import sqlite3
 import time
 import tkinter as tk
 
@@ -11,6 +12,9 @@ from .engine import AlertGate, Calibration, PostureEngine, State, Thresholds
 from .vision import PoseTracker
 from .dataset import Recorder
 from .ml import HybridDetector, Predictor
+from .storage import HistoryStore
+from .session import SessionTracker, time_label, percent_label
+from .history_ui import HistoryWindow
 
 try:
     import winsound
@@ -48,6 +52,10 @@ class PostureApp(ctk.CTk):
         self.calibration = None
         self.calibrated = False
         self.photo = None
+        self.history_store = None
+        self.session_tracker = None
+        self.history_window = None
+        self.last_analytics_ui = 0.0
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._close)
 
@@ -60,7 +68,9 @@ class PostureApp(ctk.CTk):
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=25, pady=(18, 12))
         self._label(header, "PostureAI", 30, bold=True).pack(side="left")
-        self._label(header, "LIVE MONITOR  /  DAY 2", 12, MUTED).pack(side="right")
+        ctk.CTkButton(header, text="History", width=110, fg_color="#35465C",
+                      command=self._open_history).pack(side="right", padx=(12, 0))
+        self._label(header, "LIVE MONITOR  /  DAY 3", 12, MUTED).pack(side="right")
 
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=24, pady=(0, 16))
@@ -145,9 +155,19 @@ class PostureApp(ctk.CTk):
                                         justify="left", wraplength=210)
         self.record_note.pack(anchor="w", padx=16, pady=(4, 16))
 
+        live = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=12)
+        live.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        live.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
+        self.session_time = self._metric(live, 0, "SESSION TIME", "00:00:00")
+        self.upright_time = self._metric(live, 1, "UPRIGHT", "00:00:00")
+        self.slouch_time = self._metric(live, 2, "SLOUCH", "00:00:00")
+        self.session_score = self._metric(live, 3, "POSTURE SCORE", "—")
+        self.session_coverage = self._metric(live, 4, "COVERAGE", "—")
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.pack(fill="x", padx=25, pady=(0, 12))
-        self._label(footer, "Local processing • No video recording • Not a medical assessment", 11, MUTED).pack(side="left")
+        self._label(footer, "Local processing • No recorded video • Not a medical assessment", 11, MUTED).pack(side="left")
+        self.history_note = self._label(footer, "History: ready", 11, MUTED)
+        self.history_note.pack(side="right")
 
     def _metric(self, parent, col, title, value):
         cell = ctk.CTkFrame(parent, fg_color="transparent")
@@ -181,6 +201,7 @@ class PostureApp(ctk.CTk):
             self.tip.configure(text="Check Windows camera privacy settings, close other camera apps, then try again.")
             return
         self.running = True
+        self._analytics_start(time.monotonic())
         self.recorder.new_session()
         self._record_status()
         self.failures = 0
@@ -195,6 +216,7 @@ class PostureApp(ctk.CTk):
 
     def stop(self, message="Camera stopped"):
         self.running = False
+        self._analytics_finish(time.monotonic(), message)
         self.recorder.stop()
         self._record_status()
         self.source_note.configure(text="Source: idle")
@@ -227,7 +249,9 @@ class PostureApp(ctk.CTk):
         if not self.running:
             return
         self.recorder.stop()
-        self.calibration = Calibration(time.monotonic())
+        now = time.monotonic()
+        self.calibration = Calibration(now)
+        self._analytics_observe(now, excluded="calibration")
         self._record_status()
         self.hybrid.reset()
         self.progress.set(0)
@@ -263,6 +287,9 @@ class PostureApp(ctk.CTk):
             ret, frame = self.cap.read()
             if not ret:
                 self.failures += 1
+                self._analytics_observe(time.monotonic(),
+                    excluded="calibration" if self.calibration is not None else
+                    "training" if self.recorder.label is not None else None)
                 self.hybrid.reset()
                 self.ratio.configure(text="—")
                 self.status.configure(text="Waiting for camera", text_color=AMBER)
@@ -282,6 +309,7 @@ class PostureApp(ctk.CTk):
                 value = metrics.ratio if metrics is not None else None
                 self.ratio.configure(text=f"{value:.1%}" if value is not None else "—")
                 if self.calibration is not None:
+                    self._analytics_observe(now, excluded="calibration")
                     self._calibration_frame(value, now)
                 else:
                     was_recording = self.recorder.label is not None
@@ -303,7 +331,10 @@ class PostureApp(ctk.CTk):
                         self.model_note.configure(text="Model unavailable; using rule detector.")
                     colors = {State.GOOD: GREEN, State.SLOUCH: RED, State.UNKNOWN: AMBER, State.CHECKING: MUTED}
                     self.status.configure(text=state.value, text_color=colors[state])
-                    if self.gate.should_alert(state, now, self.audio.get() and not was_recording):
+                    alert = self.gate.should_alert(state, now, self.audio.get() and not was_recording)
+                    self._analytics_observe(now, state, decision.source,
+                        excluded="training" if was_recording else None, alert=alert)
+                    if alert:
                         self._sound()
                 self._draw(rgb)
         except Exception:
@@ -313,6 +344,77 @@ class PostureApp(ctk.CTk):
             return
         if self.running:
             self.job = self.after(20, self._tick)
+
+    def _store(self):
+        if self.history_store is None:
+            self.history_store = HistoryStore()
+        return self.history_store
+
+    def _analytics_start(self, now):
+        self.session_tracker = None
+        self.last_analytics_ui = 0.0
+        try:
+            self.session_tracker = SessionTracker(self._store(), now)
+            self._show_analytics(self.session_tracker.snapshot())
+            self.history_note.configure(text="History: recording", text_color=GREEN)
+        except (OSError, sqlite3.Error, ValueError):
+            self._history_error()
+
+    def _analytics_observe(self, now, state=None, source=None, *, excluded=None, alert=False):
+        tracker = self.session_tracker
+        if tracker is None:
+            return
+        try:
+            tracker.observe(now, state, source, excluded=excluded, alert=alert)
+            if now - self.last_analytics_ui >= .25:
+                self._show_analytics(tracker.snapshot())
+                self.last_analytics_ui = now
+        except (OSError, sqlite3.Error, ValueError):
+            self._history_error()
+
+    def _analytics_finish(self, now, message):
+        tracker = self.session_tracker
+        if tracker is None:
+            return
+        try:
+            reason = {"Camera stopped": "stopped", "Window closed": "closed",
+                      "Camera disconnected": "camera_disconnected",
+                      "Processing error": "processing_error"}.get(message, "stopped")
+            tracker.finish(now, reason)
+            self._show_analytics(tracker.snapshot())
+            self.history_note.configure(text="History: session saved", text_color=GREEN)
+        except (OSError, sqlite3.Error, ValueError):
+            self._history_error()
+        finally:
+            self.session_tracker = None
+
+    def _show_analytics(self, row):
+        self.session_time.configure(text=time_label(row["elapsed_ms"]))
+        self.upright_time.configure(text=time_label(row["upright_ms"]))
+        self.slouch_time.configure(text=time_label(row["slouch_ms"]))
+        self.session_score.configure(text=percent_label(row["score_pct"]))
+        self.session_coverage.configure(text=percent_label(row["coverage_pct"]))
+
+    def _history_error(self):
+        LOG.exception("Session history unavailable; live detection continues")
+        self.session_tracker = None
+        self.history_store = None
+        for metric in (self.session_time, self.upright_time, self.slouch_time,
+                       self.session_score, self.session_coverage):
+            metric.configure(text="—")
+        self.history_note.configure(text="History: not saved", text_color=AMBER)
+
+    def _open_history(self):
+        try:
+            if self.history_window is not None and self.history_window.winfo_exists():
+                self.history_window.refresh()
+                self.history_window.lift()
+                return
+            self.history_window = HistoryWindow(self, self._store())
+            self.history_window.lift()
+        except (OSError, sqlite3.Error, ValueError):
+            LOG.exception("Could not open history")
+            self.history_note.configure(text="History: unavailable", text_color=AMBER)
 
     def _model_toggle(self):
         self.hybrid.reset()
@@ -336,6 +438,8 @@ class PostureApp(ctk.CTk):
         if not self.running or self.calibration is not None:
             return
         self.recorder.start(label)
+        if self.recorder.label is not None:
+            self._analytics_observe(time.monotonic(), excluded="training")
         self._record_status()
 
     def _stop_recording(self):
@@ -396,5 +500,5 @@ class PostureApp(ctk.CTk):
         self.canvas.coords(self.image_item, w / 2, h / 2)
 
     def _close(self):
-        self.stop()
+        self.stop("Window closed")
         self.destroy()
