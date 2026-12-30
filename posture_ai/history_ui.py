@@ -8,25 +8,18 @@ import customtkinter as ctk
 
 from .session import percent_label, time_label
 
-BG = "#101722"
-PANEL = "#192433"
-TEXT = "#E8EEF5"
-MUTED = "#A3B4C9"
+from .theme import BG, PANEL, TEXT, MUTED, PALETTES
 
 
 def local_start(value):
     return datetime.fromisoformat(value).astimezone().strftime("%Y-%m-%d %H:%M")
 
 
-class HistoryWindow(ctk.CTkToplevel):
+class HistoryPanel(ctk.CTkFrame):
     def __init__(self, parent, store):
-        super().__init__(parent)
+        super().__init__(parent, fg_color="transparent")
         self.store = store
-        self.title("PostureAI | Session history")
-        self.geometry("1040x610")
-        self.minsize(760, 460)
-        self.configure(fg_color=BG)
-        self.transient(parent)
+        self.scroll_frames = []
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=20, pady=(14, 8))
         ctk.CTkLabel(header, text="Session history", text_color=TEXT,
@@ -43,11 +36,9 @@ class HistoryWindow(ctk.CTkToplevel):
         self.tabs.add("Sessions")
         self.tabs.add("Daily summary")
 
-        style = ttk.Style(self)
-        style.configure("PostureHistory.Treeview", background=PANEL, foreground=TEXT,
-                        fieldbackground=PANEL, rowheight=29, borderwidth=0)
-        style.map("PostureHistory.Treeview", background=[("selected", "#284B65")])
-        style.configure("PostureHistory.Treeview.Heading", padding=5)
+        self.style = ttk.Style(self)
+        self.style.theme_use("clam")
+        self.refresh_theme()
 
         self.sessions = self._table(self.tabs.tab("Sessions"),
             [("Start (local view)", 145), ("Status", 125), ("Camera time", 105),
@@ -64,7 +55,8 @@ class HistoryWindow(ctk.CTkToplevel):
         self.refresh()
 
     def _table(self, parent, columns):
-        frame = tk.Frame(parent, bg=PANEL)
+        frame = tk.Frame(parent, bg=PALETTES[ctk.get_appearance_mode()]["panel"])
+        self.scroll_frames.append(frame)
         frame.pack(fill="both", expand=True, padx=5, pady=5)
         frame.grid_columnconfigure(0, weight=1)
         frame.grid_rowconfigure(0, weight=1)
@@ -80,6 +72,17 @@ class HistoryWindow(ctk.CTkToplevel):
             view.heading(key, text=name)
             view.column(key, width=width, minwidth=width, stretch=False, anchor="center")
         return view
+
+    def refresh_theme(self):
+        p = PALETTES[ctk.get_appearance_mode()]
+        self.style.configure("PostureHistory.Treeview", background=p["panel"], foreground=p["text"],
+                             fieldbackground=p["panel"], rowheight=29, borderwidth=0)
+        self.style.map("PostureHistory.Treeview", background=[("selected", p["highlight"])],
+                       foreground=[("selected", "#FFFFFF" if ctk.get_appearance_mode() == "Light" else "#101722")])
+        self.style.configure("PostureHistory.Treeview.Heading", padding=5,
+                             background=p["grid"], foreground=p["text"])
+        for frame in self.scroll_frames:
+            frame.configure(bg=p["panel"])
 
     @staticmethod
     def _values(row):
@@ -115,3 +118,18 @@ class HistoryWindow(ctk.CTkToplevel):
             self.note.configure(text=f"Four CSV files exported to: {path}")
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.note.configure(text=f"Export failed: {exc}")
+
+
+class HistoryWindow(ctk.CTkToplevel):
+    """Compatibility wrapper for anyone launching the previous history window."""
+    def __init__(self, parent, store):
+        super().__init__(parent)
+        self.title("PostureAI | Session history")
+        self.geometry("1040x610")
+        self.minsize(760, 460)
+        self.configure(fg_color=BG)
+        self.panel = HistoryPanel(self, store)
+        self.panel.pack(fill="both", expand=True)
+
+    def refresh(self):
+        self.panel.refresh()

@@ -1,21 +1,22 @@
 # PostureAI
 
-Real-time webcam posture monitoring and analytics with Python, OpenCV, MediaPipe, CustomTkinter, scikit-learn and SQLite.
+Real-time webcam posture monitoring and interactive analytics with Python, OpenCV, MediaPipe, CustomTkinter, scikit-learn, SQLite and Matplotlib.
 
-The desktop application combines a reusable rule-based posture engine, personal calibration, optional supervised learning, and persistent session analytics. No trained model is required to monitor posture or save session history.
+The application combines a modular posture detector, personalized calibration, optional supervised learning, transactional session history, and a local dashboard. A trained model is not required.
 
 ## Features
 
-- Webcam pose estimation, confidence checks and personalized calibration.
-- Smoothed posture classification, sound alerts and optional trained model.
-- Manually labeled landmark-feature collection, logistic regression/random forest comparison and grouped model evaluation.
-- Persistent SQLite sessions, posture intervals and alert events.
-- Live posture score and classification coverage, historical session and daily summaries.
-- Transactional checkpoints, SQL analytics and four CSV exports.
+- Live webcam pose estimation, confidence checks, smoothing, calibration and alerts.
+- Manually labeled feature collection and grouped logistic regression/random forest evaluation.
+- SQLite sessions, posture intervals, alert events and SQL aggregation.
+- Multi-page navigation: Live monitor, Analytics and History.
+- Date presets, custom date filters, daily/weekly/monthly grouping, weighted KPIs and previous-period comparison.
+- Interactive score/coverage trends and stacked posture duration charts with hover and click-to-pin.
+- Dark/light themes, session tables and CSV exports.
 
 ## Start
 
-Use the same Windows Python 3.11 interpreter as the earlier version:
+Use Windows Python 3.11 (recommended; same interpreter as earlier versions):
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -23,9 +24,11 @@ python -m unittest discover -s tests -v
 python posture_detector.py
 ```
 
-Start the camera; a history session begins automatically. Stop camera to finalize it. Open History to inspect previous sessions or export a CSV snapshot.
+Start the camera to record a session. Stop to finalize it, then refresh Analytics or browse History. The dashboard shows completed sessions only and never substitutes sample data for your history. All prior sessions remain in the existing SQLite database.
 
-## System architecture
+See [Day 4 setup](DAY4_SETUP.md) for a manual verification checklist and Git instructions.
+
+## Architecture
 
 ```mermaid
 flowchart TD
@@ -39,83 +42,57 @@ flowchart TD
     F --> G
     G --> H[(SQLite history)]
     H --> I[SQL session and daily views]
-    I --> J[History window and CSV exports]
+    I --> J[Date filtering and weighted KPI rollups]
+    J --> K[Interactive dashboard]
+    I --> L[History and CSV exports]
 ```
 
-## SQLite schema
+## Analytics and data model
 
 | Table | Key | Purpose |
 |---|---|---|
-| sessions | session_id | Start/end, local start date, completion status, elapsed time |
-| posture_intervals | session_id + start_ms | Contiguous classified, unknown or excluded intervals and detector source |
+| sessions | session_id | Start/end, local start date, completion status and elapsed time |
+| posture_intervals | session_id + start_ms | Contiguous posture intervals and detector source |
 | alert_events | session_id + offset_ms | Alert trigger offsets and sources |
 
-The tables use foreign keys, constraints, indexed session dates, and transactional batches. Views session_summary and daily_summary calculate duration-weighted scores, coverage, and episodes. The tracker uses monotonic time, coalesces adjacent intervals, checkpoints roughly every five seconds, and excludes calibration and labeled-data collection from scoring. All times with the _ms suffix use milliseconds.
+The tracker checkpoints in transactions roughly every five seconds and accounts conservatively for unknown gaps. Calibration and labeled training capture are excluded from scoring.
 
-Score = upright / classified time × 100. Coverage = classified / non-excluded time × 100. Unknown intervals are not classified. Scores are NULL where classification is absent; daily totals exclude open/incomplete sessions.
-
-## History commands
+Score = upright time / classified time × 100. Coverage = classified time / non-excluded time × 100. Ratios are recalculated from summed durations (not averaged per session). Unavailable scores are NULL, and daily aggregates include completed sessions only. Calendar buckets use the session's local start date.
 
 ```powershell
-python history.py
 python history.py --summary
+python analytics_report.py --days 7 --group day
+python analytics_report.py --days 30 --group week
 python history.py --export
 ```
 
-See [Day 3 setup](DAY3_SETUP.md) and [SQL examples](sql/analytics.sql).
+Read-only SQL examples: [history queries](sql/analytics.sql) and [dashboard queries](sql/dashboard_queries.sql).
 
 ## Optional model training
 
-Collect upright and slouch examples in at least five distinct camera sessions; aim for 30 valid samples per label per session.
+Collect at least five separate camera sessions, ideally 30 upright and 30 slouch samples each. Then:
 
 ```powershell
 python train_model.py --summary
 python train_model.py
 ```
 
-The six geometric features are validated and manually labeled. Whole sessions are held out. The pipeline compares logistic regression and random forest via grouped training cross-validation, then evaluates the selected model on held-out recording sessions. After training, reload the model and enable ML in the app. If no model is available or predictions are uncertain, rule-based detection remains usable.
-
-See [Day 2 setup](DAY2_SETUP.md) for details.
-
-## Project structure
-
-```text
-posture_detector.py
-train_model.py
-history.py
-posture_ai/
-  engine.py
-  features.py
-  dataset.py
-  ml.py
-  vision.py
-  storage.py
-  session.py
-  history_ui.py
-  ui.py
-tests/
-  test_engine.py
-  test_ml.py
-  test_history.py
-sql/analytics.sql
-assets/
-requirements.txt
-```
+The pipeline compares Logistic Regression and Random Forest using grouped cross-validation and reserves complete sessions for evaluation. Reload the chosen model in the Live monitor and enable Use trained model. Rule-based inference remains available if the model is missing or uncertain. See [Day 2 setup](DAY2_SETUP.md).
 
 ## Privacy and limitations
 
-Camera frames are processed locally without recording video. Numeric training features, locally trained models, SQLite history and exports are saved outside the checkout by default in the user's .postureai folder. Do not publish your private data or load untrusted serialized models.
+Video is processed locally without recording frames. Numeric features, models, session history, preference and exports are stored in the user's .postureai folder by default, outside the checkout. Do not commit private user data or load untrusted serialized models.
 
-The detector estimates frontal-camera posture, not medical conditions or spine curvature. The score describes time classified by the detector, not objective clinical posture quality. Model evaluation on held-out sessions is not validation on unseen participants. All 65 automated tests pass in the development environment; Windows camera and UI integration should be tested locally before release.
+The detector estimates frontal-camera posture, not clinical conditions or health. Score describes time classified by the detector rather than objective posture quality. Model evaluation on held-out sessions does not prove generalization to other people. The 85 automated tests exercise data, model, database and chart behavior; the Windows desktop integration still requires local verification.
 
 ## Roadmap
 
 1. Modular engine and calibration.
 2. Feature collection, model training and inference.
-3. Database, session history and export.
+3. Database, session history and exports.
 4. Interactive analytics dashboard.
-5. REST API and reports.
-6. Benchmarking, integration tests and packaging.
+5. REST API and reporting.
+6. Benchmarks, integration testing and packaging.
 7. Portfolio and final release.
 
 Author: Manan Patel

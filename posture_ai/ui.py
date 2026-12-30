@@ -14,7 +14,9 @@ from .dataset import Recorder
 from .ml import HybridDetector, Predictor
 from .storage import HistoryStore
 from .session import SessionTracker, time_label, percent_label
-from .history_ui import HistoryWindow
+from .history_ui import HistoryPanel
+from .dashboard_ui import DashboardPage
+from .theme import BG, PANEL, TEXT, MUTED, GREEN, RED, AMBER, load_theme, save_theme
 
 try:
     import winsound
@@ -22,23 +24,16 @@ except ImportError:
     winsound = None
 
 LOG = logging.getLogger(__name__)
-BG = "#101722"
-PANEL = "#192433"
-MUTED = "#A3B4C9"
-GREEN = "#45D6A5"
-RED = "#FB7185"
-AMBER = "#F5C76C"
-
-ctk.set_appearance_mode("dark")
+ctk.set_appearance_mode(load_theme())
 ctk.set_default_color_theme("blue")
 
 
 class PostureApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("PostureAI | Live Monitor")
-        self.geometry("1080x760")
-        self.minsize(870, 650)
+        self.title("PostureAI | Monitor and Analytics")
+        self.geometry("1220x820")
+        self.minsize(1020, 700)
         self.configure(fg_color=BG)
         self.cap = None
         self.tracker = None
@@ -54,26 +49,41 @@ class PostureApp(ctk.CTk):
         self.photo = None
         self.history_store = None
         self.session_tracker = None
-        self.history_window = None
+        self.dashboard_page = None
+        self.history_page = None
+        self.active_page = "Live monitor"
         self.last_analytics_ui = 0.0
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._close)
 
     def _label(self, parent, text="", size=14, color=None, bold=False, **kwargs):
-        return ctk.CTkLabel(parent, text=text, text_color=color or "#E8EEF5",
+        return ctk.CTkLabel(parent, text=text, text_color=color or TEXT,
                             font=ctk.CTkFont(size=size, weight="bold" if bold else "normal"),
                             **kwargs)
 
     def _build_ui(self):
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=25, pady=(18, 12))
-        self._label(header, "PostureAI", 30, bold=True).pack(side="left")
-        ctk.CTkButton(header, text="History", width=110, fg_color="#35465C",
-                      command=self._open_history).pack(side="right", padx=(12, 0))
-        self._label(header, "LIVE MONITOR  /  DAY 3", 12, MUTED).pack(side="right")
+        self._label(header, "PostureAI", 28, bold=True).pack(side="left")
+        self.nav = ctk.CTkSegmentedButton(header, values=["Live monitor", "Analytics", "History"],
+                                          command=self._switch_page)
+        self.nav.set("Live monitor")
+        self.nav.pack(side="left", padx=22)
+        self.theme_menu = ctk.CTkOptionMenu(header, values=["Dark", "Light"], width=88,
+                                            command=self._theme_changed)
+        self.theme_menu.set(ctk.get_appearance_mode())
+        self.theme_menu.pack(side="right")
+        self.global_stop = ctk.CTkButton(header, text="Stop camera", width=105, fg_color="#35465C",
+                                         command=self.stop, state="disabled")
+        self.global_stop.pack(side="right", padx=(9, 12))
+        self.camera_indicator = self._label(header, "Camera idle", 11, MUTED)
+        self.camera_indicator.pack(side="right")
 
-        body = ctk.CTkFrame(self, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=24, pady=(0, 16))
+        self.page_host = ctk.CTkFrame(self, fg_color="transparent")
+        self.page_host.pack(fill="both", expand=True, padx=24, pady=(0, 12))
+        self.live_page = ctk.CTkFrame(self.page_host, fg_color="transparent")
+        body = self.live_page
+        body.pack(fill="both", expand=True)
         body.grid_columnconfigure(0, weight=1)
         body.grid_rowconfigure(1, weight=1)
         stats = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=12)
@@ -93,7 +103,7 @@ class PostureApp(ctk.CTk):
         self.canvas.bind("<Configure>", self._resize_canvas)
         self.image_item = self.canvas.create_image(0, 0, anchor="center")
         self.placeholder = self.canvas.create_text(0, 0, text="Start camera to begin",
-                                                   fill=MUTED, font=("Segoe UI", 15),
+                                                   fill="#A3B4C9", font=("Segoe UI", 15),
                                                    anchor="center")
 
         sidebar = ctk.CTkScrollableFrame(body, fg_color=PANEL, corner_radius=12, width=246)
@@ -201,6 +211,8 @@ class PostureApp(ctk.CTk):
             self.tip.configure(text="Check Windows camera privacy settings, close other camera apps, then try again.")
             return
         self.running = True
+        self.camera_indicator.configure(text="Camera live", text_color=GREEN)
+        self.global_stop.configure(state="normal")
         self._analytics_start(time.monotonic())
         self.recorder.new_session()
         self._record_status()
@@ -216,6 +228,8 @@ class PostureApp(ctk.CTk):
 
     def stop(self, message="Camera stopped"):
         self.running = False
+        self.camera_indicator.configure(text="Camera idle", text_color=MUTED)
+        self.global_stop.configure(state="disabled")
         self._analytics_finish(time.monotonic(), message)
         self.recorder.stop()
         self._record_status()
@@ -336,7 +350,8 @@ class PostureApp(ctk.CTk):
                         excluded="training" if was_recording else None, alert=alert)
                     if alert:
                         self._sound()
-                self._draw(rgb)
+                if self.active_page == "Live monitor":
+                    self._draw(rgb)
         except Exception:
             LOG.exception("Frame processing failed")
             self.stop("Processing error")
@@ -404,17 +419,43 @@ class PostureApp(ctk.CTk):
             metric.configure(text="—")
         self.history_note.configure(text="History: not saved", text_color=AMBER)
 
-    def _open_history(self):
+    def _switch_page(self, page):
+        if page not in ("Live monitor", "Analytics", "History"):
+            return
         try:
-            if self.history_window is not None and self.history_window.winfo_exists():
-                self.history_window.refresh()
-                self.history_window.lift()
-                return
-            self.history_window = HistoryWindow(self, self._store())
-            self.history_window.lift()
+            if page == "Analytics":
+                if self.dashboard_page is None:
+                    self.dashboard_page = DashboardPage(self.page_host, self._store())
+                self.dashboard_page.refresh()
+                target = self.dashboard_page
+            elif page == "History":
+                if self.history_page is None:
+                    self.history_page = HistoryPanel(self.page_host, self._store())
+                self.history_page.refresh()
+                target = self.history_page
+            else:
+                target = self.live_page
+            for item in (self.live_page, self.dashboard_page, self.history_page):
+                if item is not None:
+                    item.pack_forget()
+            target.pack(fill="both", expand=True)
+            self.active_page = page
+            self.nav.set(page)
         except (OSError, sqlite3.Error, ValueError):
-            LOG.exception("Could not open history")
+            LOG.exception("Could not open requested page")
             self.history_note.configure(text="History: unavailable", text_color=AMBER)
+            self.nav.set(self.active_page)
+
+    def _theme_changed(self, mode):
+        ctk.set_appearance_mode(mode)
+        try:
+            save_theme(mode)
+        except OSError:
+            LOG.warning("Theme could not be saved", exc_info=True)
+        if self.dashboard_page is not None:
+            self.dashboard_page.refresh_theme()
+        if self.history_page is not None:
+            self.history_page.refresh_theme()
 
     def _model_toggle(self):
         self.hybrid.reset()
