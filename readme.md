@@ -1,89 +1,76 @@
 # PostureAI
 
-A real-time webcam posture monitor built with Python, OpenCV, MediaPipe and CustomTkinter. This upgrade separates pose tracking, posture measurement, calibration, classification, alerts and the desktop interface.
+Real-time webcam posture monitoring with Python, OpenCV, MediaPipe and a CustomTkinter desktop interface. The project now includes a reusable posture engine, personal calibration, labeled feature collection, and a supervised machine learning training pipeline.
 
-## Day 1 features
+## Features
 
-- Live webcam preview and optional pose landmarks.
-- Personalized five-second calibration and reset.
-- Pixel-space ear-to-shoulder ratio with confidence and framing checks.
-- Median smoothing, sustained-state detection and separate recovery threshold.
-- Non-blocking Windows sound alerts with a two-second cooldown.
-- Start and stop controls release camera and pose-model resources.
-- Local camera processing; this version does not record or save frames.
+- Real-time landmark tracking with a locally processed camera preview.
+- Personalized calibration, confidence checks, smoothing and audio alerts.
+- Manually labeled numeric feature collection for upright and slouched posture.
+- Logistic regression and random forest comparison using session-grouped validation.
+- Held-out-session model evaluation and optional live inference.
+- Rule-based fallback when the model is missing, fails, or has an uncertain prediction.
 
-## Start on Windows
+## Setup
 
-Use 64-bit Python 3.11 (recommended for this pinned dependency set) and VS Code. No virtual environment is required for this setup.
-
-Open the folder containing `posture_detector.py` in VS Code and open Terminal.
+From the repository root, using Windows Python 3.11 (recommended):
 
 ```powershell
-python --version
-python -m pip --version
 python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
 python posture_detector.py
 ```
 
-Select the same Python interpreter in VS Code using **Ctrl+Shift+P → Python: Select Interpreter**. If your default `python` is not 3.11, use `py -3.11` instead of `python` for both installation and launching, after installing Python 3.11.
+The camera tracker uses MediaPipe 0.10.21's legacy solutions API. The dependency file uses opencv-contrib-python and NumPy <2 to retain Day 1 compatibility; avoid conflicting OpenCV installations in the same interpreter.
 
-MediaPipe 0.10.21 is intentionally pinned because this application uses the legacy `mp.solutions.pose` API. Both OpenCV packages provide the same `cv2` namespace; if your existing interpreter has conflicting OpenCV installations, inspect `python -m pip list` first. If you decide to remove conflicting OpenCV packages, note that it may affect other projects in that interpreter. Then reinstall from requirements. Verify imports with:
+## Train your own model
+
+Start the camera and scroll the right control panel to Training data. Manually record both upright and slouch examples, ideally 30 valid samples each. Stop/start the camera to create new session IDs. Collect at least five complete sessions and more independent examples for reliable evaluation.
 
 ```powershell
-python -c "import cv2, mediapipe as mp, customtkinter; print(cv2.__version__, mp.__version__, hasattr(mp, 'solutions'))"
+python train_model.py --summary
+python train_model.py
 ```
 
-The final value should be True. If the camera is unavailable, close Teams/Zoom and check Windows Settings → Privacy & security → Camera.
+The pipeline extracts shoulder-relative neck distance, horizontal head offset, ear span, shoulder tilt, ear tilt and estimated relative head depth. Invalid poses are rejected. The CSV records numerical features, manually chosen labels and random session identifiers.
 
-## Use
+Whole sessions are held out from training. GroupKFold inside the training set compares two candidate classifiers using macro F1. The selected model is evaluated once on held-out sessions, and the script saves accuracy, per-class precision/recall/F1, confusion matrix and split metadata. After training, reload the model in the app and enable ML mode.
 
-1. Start camera, then face it with both ears and shoulders visible.
-2. Sit comfortably upright and press **Calibrate posture**.
-3. Hold the position for five seconds. If landmarks disappear, collection restarts.
-4. Change posture briefly and gradually. The app requires sustained evidence to classify a slouch, rather than reacting immediately.
-5. Stop camera when finished. Calibration remains in memory until the app closes or calibration is reset. Recalibrate after changing camera position.
+See [Day 2 setup](DAY2_SETUP.md) for collection instructions, validation and Git steps.
 
-## How it works
-
-The vision adapter gets four MediaPipe landmarks: left/right ears and shoulders. Their normalized coordinates are converted to pixels using the actual image dimensions. The ratio is vertical distance between the midpoints divided by shoulder span. The engine rejects low-confidence, out-of-frame or unsuitable estimates and smooths the last five valid measurements.
-
-Personalized thresholds use 80% (enter slouch) and 90% (recover) of the median upright baseline. Before calibration, the provisional threshold is 26.25%: an approximate conversion of the previous normalized ratio threshold of 35% at a 4:3 aspect ratio. Recovery uses 29%. Sustained low evidence is required for one second and recovery for half a second. These are engineering defaults, not validated clinical thresholds. Calibration is recommended because angle, camera perspective and body proportions affect measurements.
-
-This heuristic primarily estimates changes in frontal seated posture. It cannot reliably determine spine curvature, detect every type of slouch, or diagnose a condition. The Day 1 detector is not a trained custom classifier: MediaPipe provides pretrained landmark estimation and the classification layer is deterministic.
-
-## Structure
+## Project layout
 
 ```text
-posture_detector.py    # application entry point
+posture_detector.py
+train_model.py
 posture_ai/
-  __init__.py
-  engine.py            # pure geometry, calibration, classification, alerts
-  vision.py            # OpenCV + MediaPipe adapter
-  ui.py                # desktop GUI and camera lifecycle
+  engine.py
+  features.py
+  dataset.py
+  ml.py
+  vision.py
+  ui.py
 tests/
-  test_engine.py       # dependency-free automated tests
-assets/                # add genuine application screenshots here
+  test_engine.py
+  test_ml.py
+assets/
 requirements.txt
-DAY1_SETUP.md
-DAY1_CHANGELOG.md
-TEST_REPORT.md
 ```
 
-## Automated tests
+## Privacy and limitations
 
-```powershell
-python -m unittest discover -s tests -v
-```
+Camera frames are processed locally and are not saved. Explicit training recording saves numeric features outside the Git checkout, by default in the user's .postureai folder. Do not publish private training data or load untrusted model artifacts.
 
-Tests do not require a webcam or third-party libraries. Run the manual webcam checklist in DAY1_SETUP.md before calling this a verified Windows release.
+The application is an experimental frontal-camera posture estimator, not a clinical tool or diagnosis. Model validation on held-out recording sessions does not establish generalization to new participants. The six features and thresholds depend on framing, camera angle and body proportions. The 43 automated tests exercise the pipeline, including synthetic inputs; real model metrics depend on the dataset you collect.
 
 ## Roadmap
 
-- Day 2: labeled landmark data, baseline model and evaluated ML classifier.
-- Day 3: SQLite sessions and posture event aggregation.
-- Day 4: analytics dashboard.
-- Day 5: REST API and reporting.
-- Day 6: integration tests, performance benchmarks and Windows packaging.
-- Day 7: documentation, demo and portfolio launch.
+1. Modular rule engine and calibration.
+2. Labeled features, model training, grouped evaluation and ML inference.
+3. SQLite session and event storage.
+4. Analytics dashboard.
+5. REST API and reports.
+6. Performance benchmarks and packaging.
+7. Portfolio and final release.
 
 Author: Manan Patel

@@ -3,6 +3,7 @@ import cv2
 import mediapipe as mp
 
 from .engine import Point, measure
+from .features import extract_features
 
 
 class PoseTracker:
@@ -18,6 +19,7 @@ class PoseTracker:
         results = self.model.process(image)
         image.flags.writeable = True
         metrics = None
+        features = None
         if results.pose_landmarks:
             landmarks = results.pose_landmarks.landmark
             p = self.pose_api.PoseLandmark
@@ -25,8 +27,10 @@ class PoseTracker:
                 value = landmarks[index.value]
                 return Point(value.x, value.y, value.visibility)
             h, w = image.shape[:2]
-            metrics = measure(point(p.LEFT_EAR), point(p.RIGHT_EAR),
-                              point(p.LEFT_SHOULDER), point(p.RIGHT_SHOULDER), w, h)
+            ids = (p.LEFT_EAR, p.RIGHT_EAR, p.LEFT_SHOULDER, p.RIGHT_SHOULDER)
+            points = tuple(point(index) for index in ids)
+            metrics = measure(*points, w, h)
+            features = extract_features(points, tuple(landmarks[index.value].z for index in ids), w, h)
             if show_landmarks:
                 mp.solutions.drawing_utils.draw_landmarks(
                     image, results.pose_landmarks, self.pose_api.POSE_CONNECTIONS
@@ -35,7 +39,7 @@ class PoseTracker:
                     a = tuple(map(int, metrics.ear_center))
                     b = tuple(map(int, metrics.shoulder_center))
                     cv2.line(image, a, b, (70, 220, 200), 3)
-        return image, metrics
+        return image, metrics, features
 
     def close(self):
         self.model.close()

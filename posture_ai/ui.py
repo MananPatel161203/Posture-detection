@@ -9,6 +9,8 @@ from PIL import Image, ImageTk
 
 from .engine import AlertGate, Calibration, PostureEngine, State, Thresholds
 from .vision import PoseTracker
+from .dataset import Recorder
+from .ml import HybridDetector, Predictor
 
 try:
     import winsound
@@ -40,6 +42,8 @@ class PostureApp(ctk.CTk):
         self.running = False
         self.failures = 0
         self.engine = PostureEngine()
+        self.hybrid = HybridDetector(self.engine)
+        self.recorder = Recorder()
         self.gate = AlertGate()
         self.calibration = None
         self.calibrated = False
@@ -56,7 +60,7 @@ class PostureApp(ctk.CTk):
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=25, pady=(18, 12))
         self._label(header, "PostureAI", 30, bold=True).pack(side="left")
-        self._label(header, "LIVE MONITOR", 12, MUTED).pack(side="right")
+        self._label(header, "LIVE MONITOR  /  DAY 2", 12, MUTED).pack(side="right")
 
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=24, pady=(0, 16))
@@ -82,8 +86,8 @@ class PostureApp(ctk.CTk):
                                                    fill=MUTED, font=("Segoe UI", 15),
                                                    anchor="center")
 
-        sidebar = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=12, width=246)
-        sidebar.grid(row=1, column=1, sticky="ns")
+        sidebar = ctk.CTkScrollableFrame(body, fg_color=PANEL, corner_radius=12, width=246)
+        sidebar.grid(row=1, column=1, sticky="nsew")
         self._label(sidebar, "Session controls", 18, bold=True).pack(anchor="w", padx=17, pady=(18, 12))
         self.start_button = ctk.CTkButton(sidebar, text="Start camera", height=40,
                                           fg_color="#147B60", hover_color="#10634D", command=self.start)
@@ -110,7 +114,37 @@ class PostureApp(ctk.CTk):
         self.tip = self._label(sidebar,
             "Face the camera with both ears and shoulders visible. Calibrate while sitting comfortably upright.",
             12, MUTED, justify="left", wraplength=210)
-        self.tip.pack(anchor="w", padx=16, pady=(14, 16))
+        self.tip.pack(anchor="w", padx=16, pady=(14, 10))
+
+        self._label(sidebar, "ML detector", 16, bold=True).pack(anchor="w", padx=16, pady=(12, 4))
+        self.ml_enabled = ctk.BooleanVar(value=False)
+        self.ml_switch = ctk.CTkSwitch(sidebar, text="Use trained model",
+                                       variable=self.ml_enabled, command=self._model_toggle)
+        self.ml_switch.pack(anchor="w", padx=16, pady=6)
+        self.reload_model = ctk.CTkButton(sidebar, text="Load local model", fg_color="#35465C",
+                                          command=self._load_model)
+        self.reload_model.pack(fill="x", padx=16, pady=4)
+        self.model_note = self._label(sidebar, "No model loaded", 12, MUTED, justify="left", wraplength=210)
+        self.model_note.pack(anchor="w", padx=16, pady=4)
+        self.source_note = self._label(sidebar, "Source: rule-based", 12, MUTED, justify="left", wraplength=210)
+        self.source_note.pack(anchor="w", padx=16, pady=4)
+
+        self._label(sidebar, "Training data", 16, bold=True).pack(anchor="w", padx=16, pady=(18, 4))
+        self._label(sidebar, "Sit in the chosen position first, then record. 30 valid samples per label.",
+                    12, MUTED, justify="left", wraplength=210).pack(anchor="w", padx=16, pady=4)
+        self.record_good = ctk.CTkButton(sidebar, text="Record upright", fg_color="#147B60",
+                                         command=lambda: self._record("upright"), state="disabled")
+        self.record_good.pack(fill="x", padx=16, pady=4)
+        self.record_slouch = ctk.CTkButton(sidebar, text="Record slouch", fg_color="#784555",
+                                           command=lambda: self._record("slouch"), state="disabled")
+        self.record_slouch.pack(fill="x", padx=16, pady=4)
+        self.record_stop = ctk.CTkButton(sidebar, text="Stop recording", fg_color="#35465C",
+                                         command=self._stop_recording, state="disabled")
+        self.record_stop.pack(fill="x", padx=16, pady=4)
+        self.record_note = self._label(sidebar, "Start a camera session.", 12, MUTED,
+                                        justify="left", wraplength=210)
+        self.record_note.pack(anchor="w", padx=16, pady=(4, 16))
+
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.pack(fill="x", padx=25, pady=(0, 12))
         self._label(footer, "Local processing • No video recording • Not a medical assessment", 11, MUTED).pack(side="left")
@@ -147,8 +181,10 @@ class PostureApp(ctk.CTk):
             self.tip.configure(text="Check Windows camera privacy settings, close other camera apps, then try again.")
             return
         self.running = True
+        self.recorder.new_session()
+        self._record_status()
         self.failures = 0
-        self.engine.reset()
+        self.hybrid.reset()
         self.gate = AlertGate()
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
@@ -159,6 +195,9 @@ class PostureApp(ctk.CTk):
 
     def stop(self, message="Camera stopped"):
         self.running = False
+        self.recorder.stop()
+        self._record_status()
+        self.source_note.configure(text="Source: idle")
         if self.job is not None:
             self.after_cancel(self.job)
             self.job = None
@@ -172,7 +211,7 @@ class PostureApp(ctk.CTk):
                 LOG.exception("Pose model cleanup failed")
             self.tracker = None
         self.calibration = None
-        self.engine.reset()
+        self.hybrid.reset()
         self.start_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
         self.cal_button.configure(state="disabled", text="Calibrate posture")
@@ -187,8 +226,10 @@ class PostureApp(ctk.CTk):
     def calibrate(self):
         if not self.running:
             return
+        self.recorder.stop()
         self.calibration = Calibration(time.monotonic())
-        self.engine.reset()
+        self._record_status()
+        self.hybrid.reset()
         self.progress.set(0)
         self.cal_button.configure(state="disabled", text="Calibrating…")
         self.mode.configure(text="Collecting baseline")
@@ -197,19 +238,21 @@ class PostureApp(ctk.CTk):
     def reset_calibration(self):
         self.calibration = None
         self.engine.thresholds = Thresholds()
-        self.engine.reset()
+        self.hybrid.reset()
         self.calibrated = False
         self.progress.set(0)
         self.mode.configure(text="Default / uncalibrated")
         self.cal_button.configure(state="normal" if self.running else "disabled", text="Calibrate posture")
         self._threshold_label()
+        self._record_status()
         self.tip.configure(text="Default threshold restored. Recalibrate for your camera position.")
 
     def _complete_calibration(self, text):
         self.calibration = None
         self.cal_button.configure(state="normal", text="Calibrate posture")
         self.mode.configure(text="Personalized" if self.calibrated else "Default / uncalibrated")
-        self.engine.reset()
+        self.hybrid.reset()
+        self._record_status()
         self.tip.configure(text=text)
 
     def _tick(self):
@@ -220,7 +263,7 @@ class PostureApp(ctk.CTk):
             ret, frame = self.cap.read()
             if not ret:
                 self.failures += 1
-                self.engine.reset()
+                self.hybrid.reset()
                 self.ratio.configure(text="—")
                 self.status.configure(text="Waiting for camera", text_color=AMBER)
                 self.canvas.itemconfigure(self.image_item, image="")
@@ -234,17 +277,33 @@ class PostureApp(ctk.CTk):
                     return
             else:
                 self.failures = 0
-                rgb, metrics = self.tracker.process(frame, self.overlay.get())
+                rgb, metrics, features = self.tracker.process(frame, self.overlay.get())
                 now = time.monotonic()
                 value = metrics.ratio if metrics is not None else None
                 self.ratio.configure(text=f"{value:.1%}" if value is not None else "—")
                 if self.calibration is not None:
                     self._calibration_frame(value, now)
                 else:
-                    state = self.engine.update(value, now)
+                    was_recording = self.recorder.label is not None
+                    if was_recording:
+                        try:
+                            self.recorder.observe(features, now)
+                            self._record_status(waiting=features is None)
+                        except (ValueError, OSError) as exc:
+                            self.recorder.stop()
+                            self._record_status()
+                            self.record_note.configure(text=f"Recording stopped: {exc}")
+                            LOG.warning("Dataset recording failed", exc_info=True)
+                    decision = self.hybrid.update(value, features, now, self.ml_enabled.get())
+                    state = decision.state
+                    probability = decision.probability_upright
+                    self.source_note.configure(text=f"Source: {decision.source}" +
+                        (f" | upright score {probability:.0%}" if probability is not None else ""))
+                    if self.ml_enabled.get() and self.hybrid.predictor is None:
+                        self.model_note.configure(text="Model unavailable; using rule detector.")
                     colors = {State.GOOD: GREEN, State.SLOUCH: RED, State.UNKNOWN: AMBER, State.CHECKING: MUTED}
                     self.status.configure(text=state.value, text_color=colors[state])
-                    if self.gate.should_alert(state, now, self.audio.get()):
+                    if self.gate.should_alert(state, now, self.audio.get() and not was_recording):
                         self._sound()
                 self._draw(rgb)
         except Exception:
@@ -254,6 +313,51 @@ class PostureApp(ctk.CTk):
             return
         if self.running:
             self.job = self.after(20, self._tick)
+
+    def _model_toggle(self):
+        self.hybrid.reset()
+        if self.ml_enabled.get() and self.hybrid.predictor is None:
+            self._load_model()
+        if not self.ml_enabled.get():
+            self.source_note.configure(text="Source: rule-based")
+
+    def _load_model(self):
+        try:
+            self.hybrid.predictor = Predictor.load()
+            self.hybrid.reset()
+            self.model_note.configure(text=f"Loaded: {self.hybrid.predictor.name.replace('_', ' ')}")
+        except Exception as exc:
+            self.hybrid.predictor = None
+            self.hybrid.reset()
+            self.model_note.configure(text="No compatible local model. Train with python train_model.py.")
+            LOG.warning("Could not load local model: %s", exc)
+
+    def _record(self, label):
+        if not self.running or self.calibration is not None:
+            return
+        self.recorder.start(label)
+        self._record_status()
+
+    def _stop_recording(self):
+        self.recorder.stop()
+        self._record_status()
+
+    def _record_status(self, waiting=False):
+        label = self.recorder.label
+        available = self.running and self.calibration is None and label is None
+        for key, button in (("upright", self.record_good), ("slouch", self.record_slouch)):
+            button.configure(state="normal" if available and self.recorder.counts[key] < self.recorder.target else "disabled")
+        self.record_stop.configure(state="normal" if label else "disabled")
+        counts = f"Upright {self.recorder.counts['upright']}/{self.recorder.target} | Slouch {self.recorder.counts['slouch']}/{self.recorder.target}"
+        if label:
+            message = f"Recording {label}. " + ("Waiting for visible landmarks." if waiting else "Sound paused.")
+        elif all(self.recorder.counts[k] >= self.recorder.target for k in ("upright", "slouch")):
+            message = "Session complete. Stop/start camera for a new session."
+        elif self.running:
+            message = "Choose a label when ready."
+        else:
+            message = "Camera stopped. Samples saved locally."
+        self.record_note.configure(text=f"{counts}\n{message}")
 
     def _calibration_frame(self, value, now):
         cal = self.calibration
