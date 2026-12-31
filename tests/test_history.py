@@ -3,6 +3,7 @@ import csv
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -38,10 +39,13 @@ class HistoryTests(unittest.TestCase):
         with self.store.connection() as conn:
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
         path = self.root / "future.db"
-        with sqlite3.connect(path) as conn:
+        # sqlite3's context manager commits/rolls back but does not close.
+        # Close the fixture explicitly so Windows can remove the file.
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("PRAGMA user_version=99")
         with self.assertRaisesRegex(ValueError, "Unsupported"):
             HistoryStore(path)
+        path.unlink()
 
     def test_foreign_keys(self):
         with self.assertRaises(sqlite3.IntegrityError):

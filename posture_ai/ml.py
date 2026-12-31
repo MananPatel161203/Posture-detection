@@ -90,6 +90,26 @@ def train(dataset, destination=None, report=None):
     estimator = candidates[selected]
     estimator.fit(x[train_idx], y[train_idx])
     evaluation = metrics(y[test_idx], estimator.predict(x[test_idx]))
+    # Baselines are evaluated on exactly the same untouched test sessions.
+    # The majority label is selected using training labels only. The fixed
+    # ratio is a single-frame reference, NOT the calibrated temporal engine.
+    majority = Counter(y[train_idx].tolist()).most_common(1)[0][0]
+    fixed_rule = np.where(x[test_idx, 0] < Thresholds().enter, "slouch", "upright")
+    evaluation["baselines"] = {
+        "training_majority": metrics(y[test_idx], [majority] * len(test_idx)),
+        "fixed_ratio_single_frame": metrics(y[test_idx], fixed_rule),
+    }
+    probabilities = estimator.predict_proba(x[test_idx])[:, list(estimator.classes_).index("upright")]
+    confident = (probabilities <= .30) | (probabilities >= .70)
+    evaluation["confidence_gate"] = {
+        "covered_samples": int(confident.sum()),
+        "coverage": float(confident.mean()),
+        "macro_f1_covered_only": (
+            float(f1_score(y[test_idx][confident], estimator.predict(x[test_idx][confident]),
+                           labels=list(LABELS), average="macro", zero_division=0))
+            if confident.any() else None),
+        "note": "Single-frame classifier only; uncertain samples use rule fallback in the live app.",
+    }
     evaluation.update({
         "feature_schema": SCHEMA_VERSION, "feature_names": list(FEATURE_NAMES),
         "created_utc": datetime.now(timezone.utc).isoformat(),

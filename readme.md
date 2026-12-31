@@ -1,5 +1,7 @@
 # PostureAI
 
+[![PostureAI CI](https://github.com/MananPatel161203/Posture-detection/actions/workflows/postureai-ci.yml/badge.svg)](https://github.com/MananPatel161203/Posture-detection/actions/workflows/postureai-ci.yml)
+
 Real-time webcam posture monitoring and local analytics with Python, OpenCV, MediaPipe, CustomTkinter, scikit-learn, SQLite, Matplotlib and FastAPI.
 
 The modular application combines a customizable rule-based posture detector, optional supervised learning, transactional session history, interactive analytics and a read-only REST service. No trained ML model is required.
@@ -13,6 +15,8 @@ The modular application combines a customizable rule-based posture detector, opt
 - Live Monitor, Analytics and History pages; date filters, interactive charts, light/dark modes.
 - Typed REST endpoints, pagination, API docs and report downloads.
 - Self-contained HTML and CSV report generation through the desktop dashboard, command line or API.
+- Held-out model evaluation, confusion matrix, baseline comparison, confidence coverage and reproducible component / webcam pipeline benchmarks.
+- GitHub Actions headless tests on Windows and Linux, Python 3.11 and 3.12, static correctness checks and coverage artifacts.
 
 ## Start
 
@@ -102,11 +106,37 @@ python train_model.py
 
 The pipeline selects a classifier via grouped cross-validation and evaluates it with held-out recording sessions. Reload the trained model in Live Monitor; missing or uncertain models fall back to the rule detector. See [Day 2 setup](DAY2_SETUP.md).
 
+## Evaluation and benchmarks
+
+Start with a clearly labeled synthetic example (no dataset or trained model needed):
+
+```powershell
+python evaluate_model.py --demo
+python benchmark.py --samples 300 --warmup 20
+```
+
+Once actual labeled sessions are collected, run `python evaluate_model.py`. This retrains the grouped evaluation pipeline in temporary storage, compares the selected model with training-majority and uncalibrated single-frame ratio baselines on the same held-out sessions, then writes aggregate HTML, JSON and confusion-matrix CSV. It never replaces the local deployed model. Synthetic scores are not human posture accuracy.
+
+To measure actual pipeline FPS, first stop the desktop camera, then explicitly run `python benchmark.py --camera 0 --samples 120`. Add `--ml` to include the trusted locally trained model. Camera measurements include capture, pose processing and detector computation; they exclude GUI rendering, database and audio. Component timings are operations/sec, not webcam FPS. Reports remain local and contain no camera images.
+
+## Automated quality checks
+
+```powershell
+python -m pip install -r requirements-ci.txt
+python -m ruff check --select E9,F63,F7,F82 posture_ai tests
+python -m coverage run --branch --source=posture_ai -m unittest discover -s tests -v
+python -m coverage report --show-missing
+python -m coverage html
+```
+
+The [CI workflow](.github/workflows/postureai-ci.yml) runs on main pushes, pull requests and manual dispatch. All four Windows/Linux Python 3.11/3.12 combinations run the headless test suite, static correctness checks and synthetic smoke tests. Coverage XML and HTML are retained as workflow artifacts. Desktop UI and real webcam are not exercised by CI, and coverage includes those untested modules. The badge shows the workflow's actual result after GitHub runs it.
+
 ## Documentation and privacy
 
+- [Day 6 setup](DAY6_SETUP.md) and [test report](DAY6_TEST_REPORT.md).
 - [Day 5 setup](DAY5_SETUP.md) and [API request examples](examples/api_requests.http).
 - [Day 4 setup](DAY4_SETUP.md), [Day 3 setup](DAY3_SETUP.md).
-- Automated verification: `python -m unittest discover -s tests -v` (106 tests in the development environment).
+- Automated verification: `python -m unittest discover -s tests -v` (123 tests in the development environment).
 
 Camera frames are processed locally and not recorded. Numeric training features, model, history, preferences and exports are stored in the user's .postureai directory by default. Do not publish personal data or load untrusted model artifacts. The API is an unauthenticated local service, not a public deployment.
 
@@ -119,7 +149,7 @@ Posture is a frontal-camera estimate, not a medical condition or clinically vali
 3. Database and history.
 4. Analytics dashboard.
 5. Local REST API and reporting.
-6. Benchmarks, integration testing and packaging.
+6. Model evaluation, benchmarks and cross-platform CI.
 7. Portfolio and final release.
 
 Author: Manan Patel
