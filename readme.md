@@ -2,154 +2,115 @@
 
 [![PostureAI CI](https://github.com/MananPatel161203/Posture-detection/actions/workflows/postureai-ci.yml/badge.svg)](https://github.com/MananPatel161203/Posture-detection/actions/workflows/postureai-ci.yml)
 
-Real-time webcam posture monitoring and local analytics with Python, OpenCV, MediaPipe, CustomTkinter, scikit-learn, SQLite, Matplotlib and FastAPI.
-
-The modular application combines a customizable rule-based posture detector, optional supervised learning, transactional session history, interactive analytics and a read-only REST service. No trained ML model is required.
+A local-first desktop application for webcam posture monitoring, session history and analytics. Built with Python, OpenCV, MediaPipe, CustomTkinter, scikit-learn, SQLite, Matplotlib and FastAPI.
 
 ## Features
 
-- Live pose estimation, confidence checks, smoothing and personalized calibration.
-- Configurable sound alerts and cooldown, persisted preferences.
-- Manually labeled features, Logistic Regression/Random Forest comparison, session-grouped evaluation and optional inference.
-- SQLite interval tracking, transactional checkpoints, SQL aggregation and CSV snapshots.
-- Live Monitor, Analytics and History pages; date filters, interactive charts, light/dark modes.
-- Typed REST endpoints, pagination, API docs and report downloads.
-- Self-contained HTML and CSV report generation through the desktop dashboard, command line or API.
-- Held-out model evaluation, confusion matrix, baseline comparison, confidence coverage and reproducible component / webcam pipeline benchmarks.
-- GitHub Actions headless tests on Windows and Linux, Python 3.11 and 3.12, static correctness checks and coverage artifacts.
+- Real-time pose estimation, personalized calibration, sustained-state detection and sound alerts.
+- Optional supervised learning with manually labeled numeric features, Logistic Regression/Random Forest comparison and session-grouped evaluation.
+- SQLite session history, SQL aggregation, interactive charts, date filters, light/dark themes, and HTML/CSV exports.
+- Eight read-only REST endpoints with pagination, validation, local Swagger documentation and downloadable reports.
+- Synthetic demo mode using disposable history, repeatable benchmarks, and cross-platform CI.
 
-## Start
+## Quick start
 
-Use Windows Python 3.11 (recommended):
+Windows x64 with Python 3.11 is recommended for the desktop application.
 
 ```powershell
 python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
 python posture_detector.py
 ```
 
-Start and stop the camera to create completed sessions. The dashboard and reports use actual saved history. The API is optional.
+Start the camera, calibrate while comfortably upright, and stop the camera to save a session. A trained ML model is not required.
 
-## Local REST API
+To explore the dashboard without collecting personal session history:
+
+```powershell
+python posture_detector.py --demo
+```
+
+The demo is explicitly labeled synthetic and uses temporary data deleted when the application closes. Your original history is not modified.
+
+## Local API
 
 ```powershell
 python serve_api.py
 ```
 
-Documentation: http://127.0.0.1:8000/docs  
-OpenAPI schema: http://127.0.0.1:8000/openapi.json
+Open http://127.0.0.1:8000/docs. The desktop works independently; the API is read-only and intentionally bound to loopback, without authentication. Do not expose it publicly.
 
-| GET endpoint under /api/v1 | Purpose |
+| Endpoint (GET under /api/v1) | Purpose |
 |---|---|
 | /health | Database readiness |
-| /sessions | Date/status filters, pagination |
-| /sessions/{session_id} | One session |
+| /sessions | Paginated session history |
+| /sessions/{session_id} | Session summary |
 | /sessions/{session_id}/intervals | Posture intervals |
 | /sessions/{session_id}/alerts | Alert triggers |
-| /analytics | Weighted KPIs, period comparison and buckets |
-| /reports/summary.html | Self-contained HTML |
-| /reports/summary.csv | Numeric bucket report |
+| /analytics | Filtered analytics |
+| /reports/summary.html | HTML report |
+| /reports/summary.csv | CSV report |
 
-Use `python serve_api.py --port 8001` if needed. The service is bound to loopback and has no authentication; do not expose it on a public network. Swagger uses local static assets when installed; an offline explorer is provided as fallback.
+Examples: [HTTP requests](examples/api_requests.http).
 
-## Reporting
+## Evaluation and benchmarks
 
 ```powershell
-python generate_report.py --days 7 --group day
-python generate_report.py --days 30 --group week
-python analytics_report.py --days 7 --group day
-python history.py --summary
-python history.py --export
+python train_model.py --summary
+python evaluate_model.py --demo
+python benchmark.py --samples 300
+python generate_report.py --days 7
 ```
 
-The HTML report includes charts, weighted KPIs, comparison and period breakdown. The CSV retains exact durations and bucket metrics. Reports and history are saved privately outside the Git checkout.
+After collecting independent recording sessions with both labels, run `python evaluate_model.py` to evaluate fresh models without replacing your local deployed model. Run `python train_model.py` when ready to deploy a compatible model. Synthetic results are smoke tests, not accuracy on real people.
+
+Close the desktop camera before explicitly measuring live pipeline performance:
+
+```powershell
+python benchmark.py --camera 0 --samples 120
+```
+
+Component timing is not webcam FPS. Live pipeline FPS excludes UI drawing, database writes and audio. See [Day 6 setup](DAY6_SETUP.md) for measurement details.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Webcam] --> B[MediaPipe pose features]
-    B --> C[Rule engine and optional ML]
-    B --> D[Manual labels and local feature data]
-    D --> E[Model training and grouped evaluation]
-    E --> C
-    C --> F[Desktop monitor and alert gate]
-    C --> G[Session tracker]
+    A[Webcam] --> B[MediaPipe pose landmarks]
+    B --> C[Geometry and calibrated rule engine]
+    B --> D[Manual numeric feature labels]
+    D --> E[Local grouped ML training]
+    E --> F[Optional confidence-gated classifier]
+    C --> G[Hybrid decision and alerts]
     F --> G
-    G --> H[(SQLite history)]
-    H --> I[SQL session and daily views]
-    I --> J[Date-filtered analytics]
-    J --> K[Interactive dashboard]
-    J --> L[FastAPI read-only service]
-    J --> M[HTML and CSV report generator]
-    I --> N[History and CSV export]
+    G --> H[Session tracking]
+    H --> I[(Local SQLite)]
+    I --> J[Desktop analytics and history]
+    I --> K[Read-only FastAPI]
+    I --> L[HTML and CSV reports]
 ```
 
-## Database and analytics
+See [Architecture](docs/ARCHITECTURE.md) and [SQL queries](sql/analytics.sql).
 
-| Table | Key | Purpose |
-|---|---|---|
-| sessions | session_id | Start/end, local date, completion status, duration |
-| posture_intervals | session_id + start_ms | Posture intervals and detector source |
-| alert_events | session_id + offset_ms | Alert trigger offsets |
-
-Views aggregate session and daily history. Checkpoints are transactional. Calibration and deliberate training capture are excluded from score and coverage; missing pose is unknown. Score is upright / classified time, coverage is classified / non-excluded time. Missing scores are null. Daily groups use local start date and completed sessions only. See [SQL examples](sql/analytics.sql) and [dashboard SQL](sql/dashboard_queries.sql).
-
-## Optional ML training
-
-Collect at least five separate sessions with ideally 30 upright and 30 slouch examples each.
-
-```powershell
-python train_model.py --summary
-python train_model.py
-```
-
-The pipeline selects a classifier via grouped cross-validation and evaluates it with held-out recording sessions. Reload the trained model in Live Monitor; missing or uncertain models fall back to the rule detector. See [Day 2 setup](DAY2_SETUP.md).
-
-## Evaluation and benchmarks
-
-Start with a clearly labeled synthetic example (no dataset or trained model needed):
-
-```powershell
-python evaluate_model.py --demo
-python benchmark.py --samples 300 --warmup 20
-```
-
-Once actual labeled sessions are collected, run `python evaluate_model.py`. This retrains the grouped evaluation pipeline in temporary storage, compares the selected model with training-majority and uncalibrated single-frame ratio baselines on the same held-out sessions, then writes aggregate HTML, JSON and confusion-matrix CSV. It never replaces the local deployed model. Synthetic scores are not human posture accuracy.
-
-To measure actual pipeline FPS, first stop the desktop camera, then explicitly run `python benchmark.py --camera 0 --samples 120`. Add `--ml` to include the trusted locally trained model. Camera measurements include capture, pose processing and detector computation; they exclude GUI rendering, database and audio. Component timings are operations/sec, not webcam FPS. Reports remain local and contain no camera images.
-
-## Automated quality checks
+## Testing and release
 
 ```powershell
 python -m pip install -r requirements-ci.txt
-python -m ruff check --select E9,F63,F7,F82 posture_ai tests
+python -m unittest discover -s tests -v
 python -m coverage run --branch --source=posture_ai -m unittest discover -s tests -v
 python -m coverage report --show-missing
-python -m coverage html
 ```
 
-The [CI workflow](.github/workflows/postureai-ci.yml) runs on main pushes, pull requests and manual dispatch. All four Windows/Linux Python 3.11/3.12 combinations run the headless test suite, static correctness checks and synthetic smoke tests. Coverage XML and HTML are retained as workflow artifacts. Desktop UI and real webcam are not exercised by CI, and coverage includes those untested modules. The badge shows the workflow's actual result after GitHub runs it.
+The Day 6 GitHub Actions run completed all four Windows/Linux Python 3.11/3.12 jobs. Its Windows local coverage report showed 59% overall branch-inclusive coverage (99% core engine and 96% API). The Day 7 suite passed 135 headless tests in development; rerun CI for the final commit. The desktop and webcam still require manual verification.
 
-## Documentation and privacy
+Version 2.0.0 is prepared for release. To create a portable Windows desktop bundle, run the manual **PostureAI Windows Build** GitHub workflow or build locally with the [release instructions](DAY7_SETUP.md). Release tagging and distribution are separate steps after verifying the actual binary.
 
-- [Day 6 setup](DAY6_SETUP.md) and [test report](DAY6_TEST_REPORT.md).
-- [Day 5 setup](DAY5_SETUP.md) and [API request examples](examples/api_requests.http).
-- [Day 4 setup](DAY4_SETUP.md), [Day 3 setup](DAY3_SETUP.md).
-- Automated verification: `python -m unittest discover -s tests -v` (123 tests in the development environment).
+## Privacy and limitations
 
-Camera frames are processed locally and not recorded. Numeric training features, model, history, preferences and exports are stored in the user's .postureai directory by default. Do not publish personal data or load untrusted model artifacts. The API is an unauthenticated local service, not a public deployment.
+Camera frames are processed locally and not recorded. Numeric training features, model, history, settings and exports stay in the user's .postureai folder by default; do not commit these files. Only load models you trained and trust. Posture classification depends on camera framing and data quality; it is not a medical assessment. Held-out recording sessions do not represent unseen people.
 
-Posture is a frontal-camera estimate, not a medical condition or clinically validated measurement. Held-out sessions are not unseen participants. Real-world model performance depends on collected data. Windows desktop and Swagger browser integration require local verification.
-
-## Roadmap
-
-1. Modular detection and calibration.
-2. Feature collection, training and inference.
-3. Database and history.
-4. Analytics dashboard.
-5. Local REST API and reporting.
-6. Model evaluation, benchmarks and cross-platform CI.
-7. Portfolio and final release.
+- [Release notes](RELEASE_NOTES.md)
+- [Day 7 setup](DAY7_SETUP.md)
+- [Demonstration and screenshot checklist](docs/DEMO_GUIDE.md)
+- [Day 7 test report](DAY7_TEST_REPORT.md)
 
 Author: Manan Patel

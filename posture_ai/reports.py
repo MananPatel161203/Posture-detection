@@ -3,6 +3,7 @@ import base64
 import csv
 import html
 import io
+import os
 import threading
 from dataclasses import asdict
 from pathlib import Path
@@ -80,6 +81,7 @@ def html_report(data):
         rows.append("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in values) + "</tr>")
     no_data = '<p class="note">No completed sessions in this period. Record sessions to generate meaningful analytics.</p>' if not t.session_count else ""
     chart = _chart_uri(data)
+    demo_notice = '<p class="note"><strong>SYNTHETIC DEMO — not actual posture history.</strong></p>' if os.environ.get("POSTUREAI_DEMO") == "1" else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PostureAI analytics report</title>
@@ -97,7 +99,7 @@ th:first-child,td:first-child{{text-align:left}}th{{background:#e8eff6}}.note{{c
 </style></head><body><main>
 <header><h1>PostureAI | Analytics report</h1>
 <p class="muted">{esc(data.period.start.isoformat())} to {esc(data.period.end.isoformat())} · {esc(data.grouping.capitalize())} grouping · Completed sessions only</p></header>
-<div class="grid">{card_html}</div>{no_data}
+{demo_notice}<div class="grid">{card_html}</div>{no_data}
 <section class="panel"><h2>Score, coverage and posture duration</h2><img src="{chart}" alt="Line chart of posture score and classification coverage; stacked bars show recorded duration by state."></section>
 <section class="panel"><h2>Period breakdown</h2>
 <p>Upright {esc(compact_duration(t.upright_ms))} · Slouch {esc(compact_duration(t.slouch_ms))} · Unknown {esc(compact_duration(t.unknown_ms))} · Excluded {esc(compact_duration(t.excluded_ms))}</p>

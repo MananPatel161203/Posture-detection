@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="PostureAI case study by Manan Patel: local-first computer vision, machine learning, FastAPI and automated testing.">
+<title>PostureAI | Manan Patel</title>
+<style>
+:root{color-scheme:light;--ink:#182b36;--muted:#536575;--paper:#f5f7f8;--accent:#12654f;--line:#d9e1e4}
+*{box-sizing:border-box}body{font:16px/1.65 system-ui,-apple-system,sans-serif;margin:0;background:var(--paper);color:var(--ink)}
+main{max-width:1000px;margin:auto;padding:0 28px 56px}a{color:var(--accent);text-underline-offset:4px}a:focus-visible{outline:3px solid #397ca3;outline-offset:4px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:24px 0;border-bottom:1px solid var(--line)}nav a{font-weight:600}
+header{padding:52px 0 38px}h1{font-size:clamp(44px,8vw,80px);line-height:1.07;letter-spacing:-.055em;margin:0 0 16px}
+header p{font-size:clamp(18px,2.7vw,24px);max-width:780px;line-height:1.45;color:var(--muted);margin:0}
+.actions{display:flex;flex-wrap:wrap;gap:14px;margin-top:25px}.primary{background:var(--accent);color:white;border-radius:7px;padding:11px 18px;text-decoration:none;font-weight:600}
+.secondary{padding:11px 0;font-weight:600}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.metric{padding:21px;background:white;border:1px solid var(--line);border-radius:10px}.metric strong{display:block;color:var(--accent);font-size:32px;line-height:1.2}.metric span{color:var(--muted);font-size:14px}
+section{margin-top:38px}h2{font-size:25px;line-height:1.3;margin:0 0 14px}h3{font-size:17px;margin:0 0 8px}p{margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}.panel{padding:22px;background:white;border:1px solid var(--line);border-radius:10px}.panel p{color:var(--muted);margin:0}
+.pipeline{list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.pipeline li{padding:15px;background:#e5f0ec;border-radius:7px;font-weight:600;text-align:center}
+.stack{display:flex;gap:9px;flex-wrap:wrap;list-style:none;padding:0}.stack li{background:white;border:1px solid var(--line);padding:6px 11px;border-radius:4px;font-size:14px}
+small{color:var(--muted);display:block;margin-top:12px}footer{margin-top:44px;border-top:1px solid var(--line);padding-top:20px;color:var(--muted)}
+@media(max-width:650px){main{padding:0 18px 36px}header{padding:38px 0 28px}.metrics{grid-template-columns:1fr}.grid,.pipeline{grid-template-columns:1fr 1fr}.panel{padding:17px}}
+@media(max-width:375px){.grid,.pipeline{grid-template-columns:1fr}nav{align-items:flex-start;gap:10px}}
+</style>
+</head>
+<body><main>
+<nav aria-label="Project navigation"><a href="index.html">← Portfolio</a><span>Manan Patel</span></nav>
+<header>
+<h1>PostureAI</h1>
+<p>Real-time posture monitoring and session analytics that stay on the user's device.</p>
+<div class="actions"><a class="primary" href="https://github.com/MananPatel161203/Posture-detection">View source on GitHub</a><a class="secondary" href="https://github.com/MananPatel161203/Posture-detection/actions">View CI runs</a></div>
+</header>
+<div class="metrics" aria-label="Verified development milestones">
+<div class="metric"><strong>8</strong><span>Read-only REST endpoints</span></div>
+<div class="metric"><strong>123</strong><span>Tests verified in Day 6 CI</span></div>
+<div class="metric"><strong>4/4</strong><span>Day 6 CI configurations passed</span></div>
+</div>
+<section><h2>What I built</h2><div class="grid">
+<div class="panel"><h3>Computer vision</h3><p>MediaPipe and OpenCV landmark processing, calibrated geometry, smoothing and time-based classification.</p></div>
+<div class="panel"><h3>Machine learning</h3><p>Manually labeled numeric features, grouped session evaluation, candidate comparison and confidence-based rule fallback.</p></div>
+<div class="panel"><h3>Data and analytics</h3><p>Transactional SQLite history, duration-weighted summaries, interactive Matplotlib charts and HTML/CSV reports.</p></div>
+<div class="panel"><h3>Backend and reliability</h3><p>Validated, paginated FastAPI endpoints and Swagger documentation, with a Windows/Linux continuous integration matrix.</p></div>
+</div></section>
+<section><h2>How the system works</h2><ol class="pipeline"><li>Webcam &amp; landmarks</li><li>Rule / ML decision</li><li>SQLite history</li><li>Dashboard &amp; API</li></ol><p>Camera frames remain local and are not recorded. Missing or uncertain classifications are handled explicitly rather than treating them as reliable evidence.</p></section>
+<section><h2>Engineering and evaluation</h2><p>The evaluation pipeline separates entire recording sessions during model selection and testing to reduce leakage from adjacent frames. The benchmark distinguishes component throughput from the measured camera pipeline. The successful Day 6 CI run verified four combinations of Windows and Ubuntu, Python 3.11 and 3.12.</p><small>Day 6 local branch-inclusive coverage: 59% overall, 99% core detection engine. Actual model accuracy on new people and full-application FPS have not been established. PostureAI is not a medical assessment.</small></section>
+<section><h2>Technology</h2><ul class="stack"><li>Python</li><li>OpenCV</li><li>MediaPipe</li><li>scikit-learn</li><li>SQLite</li><li>FastAPI</li><li>Matplotlib</li><li>CustomTkinter</li><li>GitHub Actions</li></ul></section>
+<footer>Manan Patel · <a href="https://github.com/MananPatel161203/Posture-detection">Project repository</a></footer>
+</main></body></html>

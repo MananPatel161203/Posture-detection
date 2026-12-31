@@ -1,5 +1,6 @@
 """CustomTkinter UI and webcam lifecycle."""
 import logging
+import os
 import sqlite3
 import time
 import tkinter as tk
@@ -32,7 +33,8 @@ ctk.set_default_color_theme("blue")
 class PostureApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("PostureAI | Monitor and Analytics")
+        self.demo_mode = os.environ.get("POSTUREAI_DEMO") == "1"
+        self.title("PostureAI | Synthetic demo" if self.demo_mode else "PostureAI | Monitor and Analytics")
         self.geometry("1220x820")
         self.minsize(1020, 700)
         self.configure(fg_color=BG)
@@ -81,6 +83,10 @@ class PostureApp(ctk.CTk):
         self.camera_indicator = self._label(header, "Camera idle", 11, MUTED)
         self.camera_indicator.pack(side="right")
 
+        if self.demo_mode:
+            ctk.CTkLabel(self, text="DEMO — synthetic history · temporary local data",
+                         text_color=TEXT, fg_color=PANEL, corner_radius=8,
+                         font=ctk.CTkFont(size=13, weight="bold")).pack(fill="x", padx=24, pady=(0, 8))
         self.page_host = ctk.CTkFrame(self, fg_color="transparent")
         self.page_host.pack(fill="both", expand=True, padx=24, pady=(0, 12))
         self.live_page = ctk.CTkFrame(self.page_host, fg_color="transparent")
