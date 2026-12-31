@@ -1,0 +1,19 @@
+@base = http://127.0.0.1:8000/api/v1
+
+### Database health
+GET {{base}}/health
+
+### Recent session page
+GET {{base}}/sessions?days=30&status=complete&limit=20&offset=0
+
+### Date-filtered analytics, grouped by week
+GET {{base}}/analytics?days=30&group=week
+
+### Current week's CSV report
+GET {{base}}/reports/summary.csv?days=7&group=day
+
+### Current week's standalone HTML report
+GET {{base}}/reports/summary.html?days=7&group=day
+
+### Replace the example session ID with an ID from the sessions response
+GET {{base}}/sessions/00000000000000000000000000000000/intervals?limit=100&offset=0

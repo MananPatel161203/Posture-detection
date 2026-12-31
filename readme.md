@@ -1,22 +1,22 @@
 # PostureAI
 
-Real-time webcam posture monitoring and interactive analytics with Python, OpenCV, MediaPipe, CustomTkinter, scikit-learn, SQLite and Matplotlib.
+Real-time webcam posture monitoring and local analytics with Python, OpenCV, MediaPipe, CustomTkinter, scikit-learn, SQLite, Matplotlib and FastAPI.
 
-The application combines a modular posture detector, personalized calibration, optional supervised learning, transactional session history, and a local dashboard. A trained model is not required.
+The modular application combines a customizable rule-based posture detector, optional supervised learning, transactional session history, interactive analytics and a read-only REST service. No trained ML model is required.
 
 ## Features
 
-- Live webcam pose estimation, confidence checks, smoothing, calibration and alerts.
-- Manually labeled feature collection and grouped logistic regression/random forest evaluation.
-- SQLite sessions, posture intervals, alert events and SQL aggregation.
-- Multi-page navigation: Live monitor, Analytics and History.
-- Date presets, custom date filters, daily/weekly/monthly grouping, weighted KPIs and previous-period comparison.
-- Interactive score/coverage trends and stacked posture duration charts with hover and click-to-pin.
-- Dark/light themes, session tables and CSV exports.
+- Live pose estimation, confidence checks, smoothing and personalized calibration.
+- Configurable sound alerts and cooldown, persisted preferences.
+- Manually labeled features, Logistic Regression/Random Forest comparison, session-grouped evaluation and optional inference.
+- SQLite interval tracking, transactional checkpoints, SQL aggregation and CSV snapshots.
+- Live Monitor, Analytics and History pages; date filters, interactive charts, light/dark modes.
+- Typed REST endpoints, pagination, API docs and report downloads.
+- Self-contained HTML and CSV report generation through the desktop dashboard, command line or API.
 
 ## Start
 
-Use Windows Python 3.11 (recommended; same interpreter as earlier versions):
+Use Windows Python 3.11 (recommended):
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -24,9 +24,41 @@ python -m unittest discover -s tests -v
 python posture_detector.py
 ```
 
-Start the camera to record a session. Stop to finalize it, then refresh Analytics or browse History. The dashboard shows completed sessions only and never substitutes sample data for your history. All prior sessions remain in the existing SQLite database.
+Start and stop the camera to create completed sessions. The dashboard and reports use actual saved history. The API is optional.
 
-See [Day 4 setup](DAY4_SETUP.md) for a manual verification checklist and Git instructions.
+## Local REST API
+
+```powershell
+python serve_api.py
+```
+
+Documentation: http://127.0.0.1:8000/docs  
+OpenAPI schema: http://127.0.0.1:8000/openapi.json
+
+| GET endpoint under /api/v1 | Purpose |
+|---|---|
+| /health | Database readiness |
+| /sessions | Date/status filters, pagination |
+| /sessions/{session_id} | One session |
+| /sessions/{session_id}/intervals | Posture intervals |
+| /sessions/{session_id}/alerts | Alert triggers |
+| /analytics | Weighted KPIs, period comparison and buckets |
+| /reports/summary.html | Self-contained HTML |
+| /reports/summary.csv | Numeric bucket report |
+
+Use `python serve_api.py --port 8001` if needed. The service is bound to loopback and has no authentication; do not expose it on a public network. Swagger uses local static assets when installed; an offline explorer is provided as fallback.
+
+## Reporting
+
+```powershell
+python generate_report.py --days 7 --group day
+python generate_report.py --days 30 --group week
+python analytics_report.py --days 7 --group day
+python history.py --summary
+python history.py --export
+```
+
+The HTML report includes charts, weighted KPIs, comparison and period breakdown. The CSV retains exact durations and bucket metrics. Reports and history are saved privately outside the Git checkout.
 
 ## Architecture
 
@@ -37,61 +69,56 @@ flowchart TD
     B --> D[Manual labels and local feature data]
     D --> E[Model training and grouped evaluation]
     E --> C
-    C --> F[Live monitor and alert gate]
+    C --> F[Desktop monitor and alert gate]
     C --> G[Session tracker]
     F --> G
     G --> H[(SQLite history)]
     H --> I[SQL session and daily views]
-    I --> J[Date filtering and weighted KPI rollups]
+    I --> J[Date-filtered analytics]
     J --> K[Interactive dashboard]
-    I --> L[History and CSV exports]
+    J --> L[FastAPI read-only service]
+    J --> M[HTML and CSV report generator]
+    I --> N[History and CSV export]
 ```
 
-## Analytics and data model
+## Database and analytics
 
 | Table | Key | Purpose |
 |---|---|---|
-| sessions | session_id | Start/end, local start date, completion status and elapsed time |
-| posture_intervals | session_id + start_ms | Contiguous posture intervals and detector source |
-| alert_events | session_id + offset_ms | Alert trigger offsets and sources |
+| sessions | session_id | Start/end, local date, completion status, duration |
+| posture_intervals | session_id + start_ms | Posture intervals and detector source |
+| alert_events | session_id + offset_ms | Alert trigger offsets |
 
-The tracker checkpoints in transactions roughly every five seconds and accounts conservatively for unknown gaps. Calibration and labeled training capture are excluded from scoring.
+Views aggregate session and daily history. Checkpoints are transactional. Calibration and deliberate training capture are excluded from score and coverage; missing pose is unknown. Score is upright / classified time, coverage is classified / non-excluded time. Missing scores are null. Daily groups use local start date and completed sessions only. See [SQL examples](sql/analytics.sql) and [dashboard SQL](sql/dashboard_queries.sql).
 
-Score = upright time / classified time × 100. Coverage = classified time / non-excluded time × 100. Ratios are recalculated from summed durations (not averaged per session). Unavailable scores are NULL, and daily aggregates include completed sessions only. Calendar buckets use the session's local start date.
+## Optional ML training
 
-```powershell
-python history.py --summary
-python analytics_report.py --days 7 --group day
-python analytics_report.py --days 30 --group week
-python history.py --export
-```
-
-Read-only SQL examples: [history queries](sql/analytics.sql) and [dashboard queries](sql/dashboard_queries.sql).
-
-## Optional model training
-
-Collect at least five separate camera sessions, ideally 30 upright and 30 slouch samples each. Then:
+Collect at least five separate sessions with ideally 30 upright and 30 slouch examples each.
 
 ```powershell
 python train_model.py --summary
 python train_model.py
 ```
 
-The pipeline compares Logistic Regression and Random Forest using grouped cross-validation and reserves complete sessions for evaluation. Reload the chosen model in the Live monitor and enable Use trained model. Rule-based inference remains available if the model is missing or uncertain. See [Day 2 setup](DAY2_SETUP.md).
+The pipeline selects a classifier via grouped cross-validation and evaluates it with held-out recording sessions. Reload the trained model in Live Monitor; missing or uncertain models fall back to the rule detector. See [Day 2 setup](DAY2_SETUP.md).
 
-## Privacy and limitations
+## Documentation and privacy
 
-Video is processed locally without recording frames. Numeric features, models, session history, preference and exports are stored in the user's .postureai folder by default, outside the checkout. Do not commit private user data or load untrusted serialized models.
+- [Day 5 setup](DAY5_SETUP.md) and [API request examples](examples/api_requests.http).
+- [Day 4 setup](DAY4_SETUP.md), [Day 3 setup](DAY3_SETUP.md).
+- Automated verification: `python -m unittest discover -s tests -v` (106 tests in the development environment).
 
-The detector estimates frontal-camera posture, not clinical conditions or health. Score describes time classified by the detector rather than objective posture quality. Model evaluation on held-out sessions does not prove generalization to other people. The 85 automated tests exercise data, model, database and chart behavior; the Windows desktop integration still requires local verification.
+Camera frames are processed locally and not recorded. Numeric training features, model, history, preferences and exports are stored in the user's .postureai directory by default. Do not publish personal data or load untrusted model artifacts. The API is an unauthenticated local service, not a public deployment.
+
+Posture is a frontal-camera estimate, not a medical condition or clinically validated measurement. Held-out sessions are not unseen participants. Real-world model performance depends on collected data. Windows desktop and Swagger browser integration require local verification.
 
 ## Roadmap
 
-1. Modular engine and calibration.
-2. Feature collection, model training and inference.
-3. Database, session history and exports.
-4. Interactive analytics dashboard.
-5. REST API and reporting.
+1. Modular detection and calibration.
+2. Feature collection, training and inference.
+3. Database and history.
+4. Analytics dashboard.
+5. Local REST API and reporting.
 6. Benchmarks, integration testing and packaging.
 7. Portfolio and final release.
 

@@ -17,6 +17,7 @@ from .session import SessionTracker, time_label, percent_label
 from .history_ui import HistoryPanel
 from .dashboard_ui import DashboardPage
 from .theme import BG, PANEL, TEXT, MUTED, GREEN, RED, AMBER, load_theme, save_theme
+from .alert_settings import AlertPreferences, COOLDOWNS, load_alert_preferences, save_alert_preferences
 
 try:
     import winsound
@@ -43,7 +44,8 @@ class PostureApp(ctk.CTk):
         self.engine = PostureEngine()
         self.hybrid = HybridDetector(self.engine)
         self.recorder = Recorder()
-        self.gate = AlertGate()
+        self.alert_preferences = load_alert_preferences()
+        self.gate = AlertGate(self.alert_preferences.cooldown_seconds)
         self.calibration = None
         self.calibrated = False
         self.photo = None
@@ -127,9 +129,17 @@ class PostureApp(ctk.CTk):
         self.threshold_text = self._label(sidebar, "", 12, MUTED, justify="left", wraplength=215)
         self.threshold_text.pack(anchor="w", padx=16, pady=5)
         self._threshold_label()
-        self.audio = ctk.BooleanVar(value=True)
+        self.audio = ctk.BooleanVar(value=self.alert_preferences.enabled)
         self.overlay = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(sidebar, text="Sound alerts", variable=self.audio).pack(anchor="w", padx=17, pady=(16, 8))
+        ctk.CTkSwitch(sidebar, text="Sound alerts", variable=self.audio,
+                      command=self._alerts_changed).pack(anchor="w", padx=17, pady=(16, 8))
+        self._label(sidebar, "Alert cooldown", 12, MUTED).pack(anchor="w", padx=17, pady=(3, 2))
+        self.cooldown_menu = ctk.CTkOptionMenu(sidebar, values=[f"{n} seconds" for n in COOLDOWNS],
+                                               command=self._alerts_changed)
+        self.cooldown_menu.set(f"{self.alert_preferences.cooldown_seconds} seconds")
+        self.cooldown_menu.pack(fill="x", padx=16, pady=(0, 5))
+        self.alert_note = self._label(sidebar, "Changes are saved locally", 11, MUTED)
+        self.alert_note.pack(anchor="w", padx=17, pady=(0, 3))
         ctk.CTkSwitch(sidebar, text="Pose landmarks", variable=self.overlay).pack(anchor="w", padx=17, pady=8)
         self.tip = self._label(sidebar,
             "Face the camera with both ears and shoulders visible. Calibrate while sitting comfortably upright.",
@@ -218,7 +228,7 @@ class PostureApp(ctk.CTk):
         self._record_status()
         self.failures = 0
         self.hybrid.reset()
-        self.gate = AlertGate()
+        self.gate = AlertGate(self.alert_preferences.cooldown_seconds)
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.cal_button.configure(state="normal")
@@ -456,6 +466,17 @@ class PostureApp(ctk.CTk):
             self.dashboard_page.refresh_theme()
         if self.history_page is not None:
             self.history_page.refresh_theme()
+
+    def _alerts_changed(self, _value=None):
+        self.alert_preferences = AlertPreferences(
+            bool(self.audio.get()), int(self.cooldown_menu.get().split()[0]))
+        self.gate.cooldown = self.alert_preferences.cooldown_seconds
+        try:
+            save_alert_preferences(self.alert_preferences)
+            self.alert_note.configure(text="Preferences saved locally", text_color=MUTED)
+        except OSError:
+            LOG.warning("Could not save alert preferences", exc_info=True)
+            self.alert_note.configure(text="Applied; could not save", text_color=AMBER)
 
     def _model_toggle(self):
         self.hybrid.reset()

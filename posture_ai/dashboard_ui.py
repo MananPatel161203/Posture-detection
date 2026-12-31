@@ -7,6 +7,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from .analytics import DateRange, change_points, compact_duration, load_dashboard
 from .charts import build_figure
 from .session import percent_label
+from .reports import write_report_files
 from .theme import BG, PANEL, TEXT, MUTED, PALETTES
 
 
@@ -28,7 +29,13 @@ class DashboardPage(ctk.CTkFrame):
         head.pack(fill="x", pady=(0, 10))
         ctk.CTkLabel(head, text="Analytics overview", font=ctk.CTkFont(size=27, weight="bold"),
                      text_color=TEXT).pack(side="left")
+        ctk.CTkButton(head, text="Save report", width=110, command=self._save_report,
+                      fg_color="#147B60").pack(side="right", padx=(8, 0))
         ctk.CTkButton(head, text="Refresh", width=95, command=self.refresh).pack(side="right")
+
+        self.report_note = ctk.CTkLabel(self.content, text="", text_color=MUTED, anchor="w",
+                                        justify="left", wraplength=800)
+        self.report_note.pack(fill="x", pady=(0, 8))
 
         filters = ctk.CTkFrame(self.content, fg_color=PANEL, corner_radius=12)
         filters.pack(fill="x", pady=(0, 12))
@@ -90,6 +97,16 @@ class DashboardPage(ctk.CTkFrame):
                                     anchor="w", wraplength=780)
         self.detail.pack(fill="x", padx=14, pady=(2, 12))
         self._set_dates(DateRange.recent(7))
+
+    def _save_report(self):
+        if self.data is None:
+            self.report_note.configure(text="Refresh analytics before generating a report.")
+            return
+        try:
+            path = write_report_files(self.data)
+            self.report_note.configure(text=f"HTML and CSV report saved to: {path}")
+        except (OSError, ValueError) as exc:
+            self.report_note.configure(text=f"Report failed: {exc}")
 
     def _set_dates(self, period):
         for entry, day in ((self.start_text, period.start), (self.end_text, period.end)):
